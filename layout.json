@@ -1,0 +1,147 @@
+{
+  "canvas": [
+    1536,
+    960
+  ],
+  "rotaries": [
+    {
+      "id": "glow",
+      "pivot": [
+        230,
+        380
+      ],
+      "radius": 145,
+      "reference": "65%",
+      "accent": "#b985ff",
+      "sweep": [
+        -140,
+        140
+      ]
+    },
+    {
+      "id": "drift_rate",
+      "pivot": [
+        545,
+        584
+      ],
+      "radius": 58,
+      "reference": "0.32 Hz",
+      "accent": "#b985ff",
+      "sweep": [
+        -140,
+        140
+      ]
+    },
+    {
+      "id": "drift_depth",
+      "pivot": [
+        748,
+        584
+      ],
+      "radius": 58,
+      "reference": "68%",
+      "accent": "#41deda",
+      "sweep": [
+        -140,
+        140
+      ]
+    },
+    {
+      "id": "color",
+      "pivot": [
+        994,
+        584
+      ],
+      "radius": 58,
+      "reference": "58%",
+      "accent": "#f18cd4",
+      "sweep": [
+        -140,
+        140
+      ]
+    },
+    {
+      "id": "diffusion",
+      "pivot": [
+        1187,
+        584
+      ],
+      "radius": 58,
+      "reference": "48%",
+      "accent": "#ffc56b",
+      "sweep": [
+        -140,
+        140
+      ]
+    },
+    {
+      "id": "width",
+      "pivot": [
+        1407,
+        584
+      ],
+      "radius": 58,
+      "reference": "82%",
+      "accent": "#767cff",
+      "sweep": [
+        -140,
+        140
+      ]
+    },
+    {
+      "id": "layer_count",
+      "pivot": [
+        427,
+        826
+      ],
+      "radius": 53,
+      "reference": "6",
+      "accent": "#bd84fa",
+      "sweep": [
+        -140,
+        140
+      ]
+    },
+    {
+      "id": "mix",
+      "pivot": [
+        1340,
+        826
+      ],
+      "radius": 53,
+      "reference": "55%",
+      "accent": "#f18cd4",
+      "sweep": [
+        -140,
+        140
+      ]
+    }
+  ],
+  "motion_shape": {
+    "rect": [
+      581,
+      805,
+      244,
+      44
+    ],
+    "value": "Organic"
+  },
+  "freeze": {
+    "rect": [
+      950,
+      805,
+      166,
+      44
+    ],
+    "value": false
+  },
+  "scope": {
+    "rect": [
+      450,
+      109,
+      1046,
+      338
+    ],
+    "activeLayers": 6
+  }
+}
