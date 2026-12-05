@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 env:
   PLUGINVAL_VERSION: v1.0.4
@@ -131,6 +131,7 @@ jobs:
         with:
           pattern: Aurora-Prism-*
           merge-multiple: true
+          skip-decompress: true
           path: dist
       - name: Create release
         env:
@@ -138,7 +139,12 @@ jobs:
         run: |
           set -eu
           ls -la dist
+          if ! ls dist/*.zip > /dev/null 2>&1; then echo "::error title=Publish::No packaged zip files were downloaded"; exit 1; fi
           tag="aurora-prism-build-${{ github.run_number }}"
-          gh release create "$tag" dist/*.zip --repo "${{ github.repository }}" --target "${{ github.sha }}" --prerelease \
+          if ! out=$(gh release create "$tag" dist/*.zip --repo "${{ github.repository }}" --target "${{ github.sha }}" --prerelease \
             --title "AURORA / Prism build ${{ github.run_number }}" \
-            --notes "Windows x64 VST3 and macOS universal (arm64 + x86_64) AU built from ${{ github.sha }} on ${{ github.ref_name }}. Validated with pluginval (strictness 10) and auval. The AU is ad-hoc signed and not notarized: after copying AURORA.component to ~/Library/Audio/Plug-Ins/Components, run: xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/AURORA.component"
+            --notes "Windows x64 VST3 and macOS universal (arm64 + x86_64) AU built from ${{ github.sha }} on ${{ github.ref_name }}. Validated with pluginval (strictness 10) and auval. The AU is ad-hoc signed and not notarized: after copying AURORA.component to ~/Library/Audio/Plug-Ins/Components, run: xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/AURORA.component" 2>&1); then
+            echo "::error title=Publish::$(echo "$out" | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "$out"
