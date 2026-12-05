@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
-project(Aurora VERSION 0.1.0 LANGUAGES C CXX)
+# Link the MSVC runtime statically so the VST3 loads on machines without the
+# Visual C++ redistributable installed.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "")
+project(Aurora VERSION 0.1.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
@@ -23,12 +26,13 @@ endif()
 juce_add_plugin(Aurora COMPANY_NAME "D.A PRODUCTION" BUNDLE_ID com.daproduction.aurora
     PLUGIN_MANUFACTURER_CODE DaPr PLUGIN_CODE AuPr PRODUCT_NAME "AURORA"
     FORMATS ${formats} AU_MAIN_TYPE kAudioUnitType_Effect
+    IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE IS_MIDI_EFFECT FALSE
     VST3_CATEGORIES Fx Modulation COPY_PLUGIN_AFTER_BUILD FALSE)
 file(GLOB artwork CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/*.png")
 juce_add_binary_data(PrismArt SOURCES ${artwork})
 target_sources(Aurora PRIVATE Source/Plugin.cpp Source/Editor.cpp)
 target_compile_definitions(Aurora PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_link_libraries(Aurora PRIVATE PrismArt juce::juce_audio_utils)
+target_link_libraries(Aurora PRIVATE PrismArt juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 juce_add_console_app(editor_capture PRODUCT_NAME editor_capture)
 target_sources(editor_capture PRIVATE Tests/capture.cpp Source/Plugin.cpp Source/Editor.cpp)
 target_include_directories(editor_capture PRIVATE Source)

@@ -1,62 +1,144 @@
 name: Build AURORA
-on: [push, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the validated builds as a GitHub pre-release
+        type: boolean
+        default: false
 permissions:
   contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PLUGINVAL_VERSION: v1.0.4
 jobs:
   windows:
+    name: Windows x64 VST3
     runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-      - run: cmake --build build --config Release --target Aurora_VST3 engine_tests editor_capture --parallel 2
-      - run: ctest --test-dir build -C Release --output-on-failure
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v6
+      - name: Configure
+        run: .github/scripts/logged.sh "Configure (Windows)" cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build
+        run: .github/scripts/logged.sh "Build (Windows)" cmake --build build --config Release --target Aurora_VST3 engine_tests editor_capture --parallel 4 -- -nologo -verbosity:minimal
+      - name: Test
+        run: .github/scripts/logged.sh "Tests (Windows)" ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          name: Native-editor-${{ runner.os }}
+          name: Native-editor-Windows
           path: build/native-captures/*.png
-          if-no-files-found: error
-      - name: Verify and package 64-bit VST3
+          if-no-files-found: warn
+      - name: Verify 64-bit VST3
         shell: pwsh
         run: |
           $bundle = Get-Item "build/Aurora_artefacts/Release/VST3/AURORA.vst3"
           $binary = Get-ChildItem "$($bundle.FullName)/Contents/x86_64-win" -Filter *.vst3 | Select-Object -First 1
-          if (!$binary) { throw "Missing VST3 executable" }
+          if (!$binary) { Write-Output "::error title=VST3::Missing VST3 executable"; exit 1 }
           $pe = [IO.File]::ReadAllBytes($binary.FullName)
           $offset = [BitConverter]::ToInt32($pe,60)
-          if ([BitConverter]::ToUInt16($pe,$offset+4) -ne 0x8664) { throw "Expected x64" }
-          Compress-Archive -LiteralPath $bundle.FullName -DestinationPath Aurora-Prism-Windows-x64-VST3.zip
-      - uses: actions/upload-artifact@v4
+          if ([BitConverter]::ToUInt16($pe,$offset+4) -ne 0x8664) { Write-Output "::error title=VST3::Expected an x64 binary"; exit 1 }
+          $deps = & "$(& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1)" /nologo /dependents $binary.FullName
+          $deps
+          if ($deps -match 'VCRUNTIME|MSVCP') { Write-Output "::error title=VST3::Binary depends on the Visual C++ redistributable"; exit 1 }
+      - name: Validate VST3 with pluginval
+        run: |
+          curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL_VERSION}/pluginval_Windows.zip"
+          7z x -y pluginval.zip > /dev/null
+          .github/scripts/logged.sh "pluginval (VST3)" ./pluginval.exe --strictness-level 10 --verbose --timeout-ms 600000 --validate "build/Aurora_artefacts/Release/VST3/AURORA.vst3"
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -LiteralPath "build/Aurora_artefacts/Release/VST3/AURORA.vst3" -DestinationPath Aurora-Prism-Windows-x64-VST3.zip
+      - uses: actions/upload-artifact@v7
         with:
-          name: Aurora-Prism-Windows-x64-VST3
           path: Aurora-Prism-Windows-x64-VST3.zip
+          archive: false
           if-no-files-found: error
+
   mac:
+    name: macOS Universal AU
     runs-on: macos-15
+    timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
-      - run: cmake -S . -B build -G Xcode '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
-      - run: cmake --build build --config Release --target Aurora_AU engine_tests editor_capture --parallel 2
-      - run: ctest --test-dir build -C Release --output-on-failure
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v6
+      - name: Configure
+        run: .github/scripts/logged.sh "Configure (macOS)" cmake -S . -B build -G Xcode '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+      - name: Build
+        run: .github/scripts/logged.sh "Build (macOS)" cmake --build build --config Release --target Aurora_AU engine_tests editor_capture --parallel 4 -- -quiet
+      - name: Test
+        run: .github/scripts/logged.sh "Tests (macOS)" ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          name: Native-editor-${{ runner.os }}
+          name: Native-editor-macOS
           path: build/native-captures/*.png
-          if-no-files-found: error
-      - name: Verify architectures, sign locally, validate and package AU
+          if-no-files-found: warn
+      - name: Verify architectures and sign
         run: |
           set -eu
           component="build/Aurora_artefacts/Release/AU/AURORA.component"
-          lipo -verify_arch arm64 x86_64 "$component/Contents/MacOS/AURORA"
-          codesign --force --deep --sign - "$component"
-          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
-          ditto "$component" "$HOME/Library/Audio/Plug-Ins/Components/AURORA.component"
-          killall -9 AudioComponentRegistrar || true
-          auval -v aufx AuPr DaPr
-          ditto -c -k --keepParent "$component" Aurora-Prism-macOS-Universal-AU.zip
-      - uses: actions/upload-artifact@v4
+          .github/scripts/logged.sh "Architectures" lipo -verify_arch arm64 x86_64 "$component/Contents/MacOS/AURORA"
+          .github/scripts/logged.sh "Codesign" codesign --force --deep --timestamp=none --sign - "$component"
+          .github/scripts/logged.sh "Codesign verify" codesign --verify --deep --strict --verbose=2 "$component"
+      - name: Install and register AU
+        run: |
+          set -eu
+          target="$HOME/Library/Audio/Plug-Ins/Components"
+          mkdir -p "$target"
+          rm -rf "$target/AURORA.component"
+          ditto "build/Aurora_artefacts/Release/AU/AURORA.component" "$target/AURORA.component"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if auval -s aufx 2>/dev/null | grep -q "AuPr DaPr"; then echo "AU registered"; exit 0; fi
+            sleep 3
+          done
+          auval -a | tail -n 40 || true
+          echo "::error title=AU registration::AURORA (aufx AuPr DaPr) was not found by the AudioComponent registrar"
+          exit 1
+      - name: Validate AU with auval
+        run: .github/scripts/logged.sh "auval" auval -strict -v aufx AuPr DaPr
+      - name: Validate AU with pluginval
+        run: |
+          set -eu
+          curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL_VERSION}/pluginval_macOS.zip"
+          ditto -x -k pluginval.zip .
+          .github/scripts/logged.sh "pluginval (AU)" pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --verbose --timeout-ms 600000 --validate "$HOME/Library/Audio/Plug-Ins/Components/AURORA.component"
+      - name: Package
+        run: ditto -c -k --keepParent "build/Aurora_artefacts/Release/AU/AURORA.component" Aurora-Prism-macOS-Universal-AU.zip
+      - uses: actions/upload-artifact@v7
         with:
-          name: Aurora-Prism-macOS-Universal-AU
           path: Aurora-Prism-macOS-Universal-AU.zip
+          archive: false
           if-no-files-found: error
 
-
+  publish:
+    name: Publish pre-release
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Aurora-Prism-*
+          merge-multiple: true
+          path: dist
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          ls -la dist
+          tag="aurora-prism-build-${{ github.run_number }}"
+          gh release create "$tag" dist/*.zip --repo "${{ github.repository }}" --target "${{ github.sha }}" --prerelease \
+            --title "AURORA / Prism build ${{ github.run_number }}" \
+            --notes "Windows x64 VST3 and macOS universal (arm64 + x86_64) AU built from ${{ github.sha }} on ${{ github.ref_name }}. Validated with pluginval (strictness 10) and auval. The AU is ad-hoc signed and not notarized: after copying AURORA.component to ~/Library/Audio/Plug-Ins/Components, run: xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/AURORA.component"

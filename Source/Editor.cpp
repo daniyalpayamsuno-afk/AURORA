@@ -52,17 +52,20 @@ class Surface final:public Component,private Timer{
  ComboBox shape,preset;
  Toggle freeze,bypass;
  std::unique_ptr<Aurora::AP::ButtonAttachment> freezeLink,bypassLink;
+ std::unique_ptr<Aurora::AP::ComboBoxAttachment> shapeLink;
+ static constexpr int scopeX=448,scopeY=108,scopeW=1048,scopeH=339;
  static constexpr int ids[]={0,1,2,3,4,5,6,8};
  static constexpr int xs[]={237,545,767,984,1193,1413,425,1340},ys[]={380,584,584,584,584,584,826,826};
  static constexpr const char* names[]={"GLOW","DRIFT RATE","DRIFT DEPTH","COLOR","DIFFUSION","WIDTH","LAYER COUNT","MIX"};
  std::array<std::array<float,160>,6> trail{};
  int offset=0;
  void timerCallback()override{
-  for(int j=0;j<6;++j)trail[j][offset]=processor.pan[j].load();
+  for(size_t j=0;j<6;++j)trail[j][size_t(offset)]=processor.pan[j].load(std::memory_order_relaxed);
   offset=(offset+1)%160;
   preset.setSelectedId(processor.getCurrentProgram()+1,dontSendNotification);
-  shape.setSelectedId(int(processor.raw[7]->load())+1,dontSendNotification);
-  repaint();
+  // Only the scope animates; repainting the whole scaled housing 30 times a
+  // second wasted a lot of CPU in hosts.
+  repaint(scopeX,scopeY,scopeW,scopeH);
  }
 public:
  explicit Surface(Aurora& p):processor(p){
@@ -76,6 +79,7 @@ public:
    addAndMakeVisible(dial);dial.setBounds(xs[i]-w/2,ys[i]-w/2,w,w);
    links[i]=std::make_unique<Aurora::AP::SliderAttachment>(p.state,Aurora::ids[ids[i]],dial);
    dial.setDoubleClickReturnValue(true,factory[0].values[ids[i]]);
+   dial.onValueChange=[this]{repaint();};
   }
   auto setup=[this](Toggle& button,const char* name,const char* a,const char* b,Rectangle<int> r){
    button.setName(name);button.off=load(a);button.on=load(b);addAndMakeVisible(button);button.setBounds(r);
@@ -90,36 +94,36 @@ public:
   }
   shape.setBounds(613,805,250,52);shape.setName("Motion Shape");
   for(auto s:{"Organic","Sine","Rounded Pulse"})shape.addItem(s,shape.getNumItems()+1);
-  shape.setSelectedId(int(p.raw[7]->load())+1,dontSendNotification);
-  shape.onChange=[this]{
-   auto* param=processor.state.getParameter("shape");param->beginChangeGesture();
-   param->setValueNotifyingHost(param->convertTo0to1(float(shape.getSelectedId()-1)));param->endChangeGesture();
-  };
+  // Attachment keeps the menu in sync with host automation and records gestures.
+  shapeLink=std::make_unique<Aurora::AP::ComboBoxAttachment>(p.state,"shape",shape);
   preset.setBounds(804,22,452,46);preset.setName("Preset");
   for(const auto& item:factory)preset.addItem(item.name,preset.getNumItems()+1);
   preset.setSelectedId(p.getCurrentProgram()+1,dontSendNotification);
-  preset.onChange=[this]{processor.setCurrentProgram(preset.getSelectedId()-1);};
+  preset.onChange=[this]{processor.selectProgram(preset.getSelectedId()-1);};
   startTimerHz(30);
  }
  void paint(Graphics& g)override{
   draw(g,housing,{0,0,1536,960});draw(g,brand,{43,13,545,57});
-  draw(g,edition,{625,15,147,52});draw(g,scope,{448,108,1048,339});
+  draw(g,edition,{625,15,147,52});draw(g,scope,{float(scopeX),float(scopeY),float(scopeW),float(scopeH)});
   draw(g,collar,{13,139,446,490});
   title(g,"L",{517,122,40,25},17,Colours::white);
   title(g,"R",{1421,122,40,25},17,Colours::white);
   g.setColour(Colours::white.withAlpha(.2f));g.drawVerticalLine(990,123,435);
   constexpr uint32 colors[]={0xff52deff,0xffd877ff,0xffffc775,0xff6ce9b8,0xff6e93ff,0xffbd76ff};
-  for(int j=0;j<int(processor.raw[6]->load());++j){
+  const int active=jlimit(1,6,roundToInt(processor.raw[6]->load()));
+  for(int j=0;j<active;++j){
    const float y=166.f+j*46;
    title(g,String(j+1),{471,y-10,38,24},18,Colours::white);
    auto color=Colour(colors[j]);
-   float light=jlimit(0.f,1.f,processor.energy[j].load()*15);
+   float light=jlimit(0.f,1.f,processor.energy[size_t(j)].load(std::memory_order_relaxed)*15);
+   // Reduce motion on silence: displacement scales with the layer's energy.
+   const float travel=17.f*(.3f+.7f*light);
    for(int strand=0;strand<12;++strand){
     Path path;
     for(int i=0;i<160;++i){
-     auto history=trail[j][(i+offset)%160];
+     auto history=trail[size_t(j)][size_t((i+offset)%160)];
      float x=517.f+958.f*i/159;
-     float height=y+history*17+light*5*std::sin(i*.18f+strand*.46f);
+     float height=y+history*travel+light*5*std::sin(i*.18f+strand*.46f);
      if(i==0)path.startNewSubPath(x,height);else path.lineTo(x,height);
     }
     g.setColour(color.withAlpha(.085f+light*.37f));g.strokePath(path,PathStrokeType(strand==6?1.8f:.9f));

@@ -27,10 +27,13 @@ public:
     bool acceptsMidi()const override{return false;}
     bool producesMidi()const override{return false;}
     bool isMidiEffect()const override{return false;}
-    double getTailLengthSeconds()const override{return raw[9]->load()>.5f?3600.:4.0;}
+    // Constant tail: hosts are never told when it changes, and a one-hour tail
+    // while frozen made offline bounces render for an hour.
+    double getTailLengthSeconds()const override{return 4.0;}
     int getNumPrograms()override{return 3;}
     int getCurrentProgram()override{return program.load();}
     void setCurrentProgram(int)override;
+    void selectProgram(int);   // program change initiated from the editor
     const juce::String getProgramName(int i)override{return juce::isPositiveAndBelow(i,3)?factory[i].name:"";}
     void changeProgramName(int,const juce::String&)override{}
     void getStateInformation(juce::MemoryBlock&)override;
@@ -38,6 +41,7 @@ public:
 private:
     static AP::ParameterLayout parameters();
     void run(juce::AudioBuffer<float>&,bool);
+    void applyProgram(int,bool);
     Engine engine;
 };
 
