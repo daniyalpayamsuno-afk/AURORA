@@ -1,17 +1,20 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Engine.h"
-struct Preset {const char* name;std::array<float,9> values;};
-inline constexpr Preset factory[]={
- {"PRISM - Six-Layer Drift",{65,.32f,68,58,48,82,6,0,55}},
- {"Soft Light",{38,.17f,29,44,65,57,4,0,36}},
- {"Wide Spectrum",{78,.48f,78,64,52,96,6,0,67}}};
+#include "Presets.h"
+
 class Aurora final : public juce::AudioProcessor {
 public:
     using AP=juce::AudioProcessorValueTreeState;
-    inline static constexpr const char* ids[]={"glow","rate","depth","color","diffusion","width","layers","shape","mix","freeze","bypass"};
+    // Parameter IDs. Indices 0-10 are the original (version 1) parameters and
+    // must keep their IDs for session compatibility; 11-14 were added in 0.2.
+    enum Param:int{glow,rate,depth,color,diffusion,width,layers,shape,mix,freeze,bypass,space,duck,lowCut,highCut,count};
+    inline static constexpr const char* ids[]={"glow","rate","depth","color","diffusion","width","layers","shape","mix","freeze","bypass",
+                                               "space","duck","lowcut","highcut"};
+    // Parameter index for each preset value (see Presets.h).
+    inline static constexpr int presetTarget[13]={glow,rate,depth,color,diffusion,width,layers,shape,mix,space,duck,lowCut,highCut};
     AP state;
-    std::array<std::atomic<float>*,11> raw{};
+    std::array<std::atomic<float>*,count> raw{};
     std::array<std::atomic<float>,6> pan{},energy{};
     std::atomic<int> program{0};
     Aurora();
@@ -27,21 +30,20 @@ public:
     bool acceptsMidi()const override{return false;}
     bool producesMidi()const override{return false;}
     bool isMidiEffect()const override{return false;}
-    // Constant tail: hosts are never told when it changes, and a one-hour tail
-    // while frozen made offline bounces render for an hour.
-    double getTailLengthSeconds()const override{return 4.0;}
-    int getNumPrograms()override{return 3;}
+    // Constant tail covering the longest Space setting (RT60 ~6 s).
+    double getTailLengthSeconds()const override{return 8.0;}
+    int getNumPrograms()override{return numFactoryPresets;}
     int getCurrentProgram()override{return program.load();}
     void setCurrentProgram(int)override;
     void selectProgram(int);   // program change initiated from the editor
-    const juce::String getProgramName(int i)override{return juce::isPositiveAndBelow(i,3)?factory[i].name:"";}
+    const juce::String getProgramName(int i)override;
     void changeProgramName(int,const juce::String&)override{}
     void getStateInformation(juce::MemoryBlock&)override;
     void setStateInformation(const void*,int)override;
+    float value(int index)const{return raw[size_t(index)]->load(std::memory_order_relaxed);}
 private:
     static AP::ParameterLayout parameters();
     void run(juce::AudioBuffer<float>&,bool);
     void applyProgram(int,bool);
     Engine engine;
 };
-

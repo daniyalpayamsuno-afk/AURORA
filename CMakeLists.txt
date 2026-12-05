@@ -2,13 +2,16 @@ cmake_minimum_required(VERSION 3.22)
 # Link the MSVC runtime statically so the VST3 loads on machines without the
 # Visual C++ redistributable installed.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "")
-project(Aurora VERSION 0.1.1 LANGUAGES C CXX)
+project(Aurora VERSION 0.2.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(CTest)
 add_executable(engine_tests Tests/engine_tests.cpp)
 target_include_directories(engine_tests PRIVATE Source)
 add_test(NAME engine COMMAND engine_tests)
+# Offline renderer for listening tests: aurora_render in.wav out.wav [start length] [key=value ...]
+add_executable(aurora_render Tests/render.cpp)
+target_include_directories(aurora_render PRIVATE Source)
 option(AURORA_DSP_ONLY "Build only the portable engine tests" OFF)
 if(AURORA_DSP_ONLY)
     return()

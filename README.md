@@ -15,16 +15,23 @@ Local DSP-only check on any platform: `cmake -S . -B build -DAURORA_DSP_ONLY=ON 
 ## Design and sound
 The supplied image is design/approved-target.webp. The final segment of design/approved-sound.wav is the listening target. The native editor uses re-created artwork. Assets holds the 2× raster components. The assets directory in lowercase in the design package is relocated here to design/masters so extraction works on case-insensitive systems. Continuous readouts and the scope are drawn directly in JUCE. The scope combines live pan history and smoothed layer energy. The design board is illustrative. Font rendering, menu chrome and glass reflections can differ from the approved image.
 
-## Verification
-The standalone C++ engine passes stereo movement, frozen sustain, finite output and bypass tests at 44.1, 48, 96 and 192 kHz, a drift continuity test (75 s at the maximum rate, including Motion Shape changes) and an extreme-settings test. CI compiles both formats and validates them with pluginval and auval. Listening parity and visual parity remain to be judged by ear and eye in a DAW.
+## DSP engine (0.2)
+Six modulated voices form a feedback delay network:
+* **Voices:** delay lines read with 4-point cubic Hermite interpolation. Six drift trajectories (golden-ratio rates; Organic mixes an LFO with band-limited random motion). Modulation depth is limited by rate so pitch drift stays musical.
+* **Diffusion:** two lossless Schroeder allpasses per voice.
+* **Space:** a 6×6 Householder feedback matrix with per-line RT60 gains, in-loop damping, DC blocking and bounded saturation. Freeze turns it into a lossless loop.
+* **Color:** each voice passes through its own TPT state-variable band (the "prism"), spreading the layers across the spectrum. Voices use equal-power panning.
+* **Glow:** anti-aliased (ADAA) saturation plus a high-band exciter.
+* **Output stage:** width with mono-compatible low end, low/high cut, ducking, a wet safety limiter and an equal-power dry/wet mix.
+* **Behaviour:** all parameters are smoothed, so changes are click-free. Output is sample-rate independent, with no latency, about 2 % CPU (one core, 48 kHz).
 
-## Changes in 0.1.1
-* Drift oscillators no longer click when their phase accumulator wraps (audible every ~1 minute at high drift rates); Motion Shape changes are smoothed.
-* Fixed a rare out-of-bounds delay-line read caused by float rounding at high sample rates.
-* Meter smoothing is now sample-rate independent; denormals are flushed in the feedback paths.
-* Constant 4 s tail (the 1-hour tail reported while frozen made offline bounces render for an hour).
-* Unused output channels are cleared; empty buffers are handled; layer/shape values are rounded rather than truncated.
-* Preset changes from the editor are recorded as gestures and reported to the host; host program changes are no longer recorded as automation.
-* Motion Shape menu follows host automation (parameter attachment) instead of polling.
-* The editor repaints only the scope at 30 Hz instead of the full scaled surface; scope motion is reduced on silence.
-* Windows build links the MSVC runtime statically.
+New parameters: Space, Duck, Low Cut, High Cut, in the section under the Glow collar.
+
+## Presets
+There are 50 factory presets in 10 categories: Signature, Chorus & Ensemble, Stereo & Width, Ambient & Pads, Shimmer & Glow, Vocals, Guitars & Keys, Drums & Rhythmic, Textures & Drones and Subtle & Mix. Choose them from the categorised menu or step through them with the ‹ › arrows. Hosts see them as programs named "Category / Name". The presets are defined in Source/Presets.h.
+
+## Verification
+* **Engine tests:** stereo movement, frozen sustain, finite output and bypass at 44.1–192 kHz; drift continuity; extreme settings; silence in → silence out; Space controls the decay; a 20 s Freeze is stable; width 0 gives mono; a single layer stays centred; all 50 presets run cleanly.
+* **Editor capture test:** checks that every preset applies its values and survives a state round trip.
+* **CI:** validates both formats with pluginval (strictness 10) and auval.
+* **Listening tests:** `aurora_render in.wav out.wav [start length] [key=value ...]` renders audio offline.
