@@ -7,7 +7,11 @@ Aurora::AP::ParameterLayout Aurora::parameters(){
         if(i==1)range.setSkewForCentre(.32f);
         layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ids[i],1},labels[i],range,factory[0].values[i]));
     }
-    for(int i=9;i<11;++i) layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ids[i],1},i==9?"Freeze":"Bypass",false));
+    // Freeze is a two-state choice rather than AudioParameterBool: the bool keeps
+    // unsnapped values such as 0.45, which hosts then fail to restore from state
+    // (caught by pluginval). Stored state is identical (0 or 1).
+    layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{ids[9],1},"Freeze",juce::StringArray{"Off","On"},0));
+    layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ids[10],1},"Bypass",false));
     return layout;
 }
 Aurora::Aurora():AudioProcessor(BusesProperties().withInput("Input",juce::AudioChannelSet::stereo(),true).withOutput("Output",juce::AudioChannelSet::stereo(),true)),state(*this,nullptr,"AuroraState",parameters()){

@@ -85,7 +85,7 @@ jobs:
         run: |
           set -eu
           component="build/Aurora_artefacts/Release/AU/AURORA.component"
-          .github/scripts/logged.sh "Architectures" lipo -verify_arch arm64 x86_64 "$component/Contents/MacOS/AURORA"
+          .github/scripts/logged.sh "Architectures" lipo "$component/Contents/MacOS/AURORA" -verify_arch arm64 x86_64
           .github/scripts/logged.sh "Codesign" codesign --force --deep --timestamp=none --sign - "$component"
           .github/scripts/logged.sh "Codesign verify" codesign --verify --deep --strict --verbose=2 "$component"
       - name: Install and register AU
