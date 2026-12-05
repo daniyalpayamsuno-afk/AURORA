@@ -1,0 +1,62 @@
+name: Build AURORA
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - run: cmake --build build --config Release --target Aurora_VST3 engine_tests editor_capture --parallel 2
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Native-editor-${{ runner.os }}
+          path: build/native-captures/*.png
+          if-no-files-found: error
+      - name: Verify and package 64-bit VST3
+        shell: pwsh
+        run: |
+          $bundle = Get-Item "build/Aurora_artefacts/Release/VST3/AURORA.vst3"
+          $binary = Get-ChildItem "$($bundle.FullName)/Contents/x86_64-win" -Filter *.vst3 | Select-Object -First 1
+          if (!$binary) { throw "Missing VST3 executable" }
+          $pe = [IO.File]::ReadAllBytes($binary.FullName)
+          $offset = [BitConverter]::ToInt32($pe,60)
+          if ([BitConverter]::ToUInt16($pe,$offset+4) -ne 0x8664) { throw "Expected x64" }
+          Compress-Archive -LiteralPath $bundle.FullName -DestinationPath Aurora-Prism-Windows-x64-VST3.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aurora-Prism-Windows-x64-VST3
+          path: Aurora-Prism-Windows-x64-VST3.zip
+          if-no-files-found: error
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -G Xcode '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+      - run: cmake --build build --config Release --target Aurora_AU engine_tests editor_capture --parallel 2
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Native-editor-${{ runner.os }}
+          path: build/native-captures/*.png
+          if-no-files-found: error
+      - name: Verify architectures, sign locally, validate and package AU
+        run: |
+          set -eu
+          component="build/Aurora_artefacts/Release/AU/AURORA.component"
+          lipo -verify_arch arm64 x86_64 "$component/Contents/MacOS/AURORA"
+          codesign --force --deep --sign - "$component"
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          ditto "$component" "$HOME/Library/Audio/Plug-Ins/Components/AURORA.component"
+          killall -9 AudioComponentRegistrar || true
+          auval -v aufx AuPr DaPr
+          ditto -c -k --keepParent "$component" Aurora-Prism-macOS-Universal-AU.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aurora-Prism-macOS-Universal-AU
+          path: Aurora-Prism-macOS-Universal-AU.zip
+          if-no-files-found: error
+
+
